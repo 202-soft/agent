@@ -1,5 +1,5 @@
 // Savdo Agent — dasturni telefonda saqlab, internetsiz ochish uchun
-const V='sa-v1';
+const V='sa-v2';
 const CORE=['./','./index.html','./manifest.json','./icon-192.png','./icon-512.png'];
 const LIBS=['https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css',
   'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js',

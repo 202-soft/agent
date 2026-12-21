@@ -83,6 +83,9 @@ tr.click{cursor:pointer}
 #login h1{color:var(--g);margin:0 0 4px}
 .err{color:var(--r);font-size:14px;min-height:20px;margin-top:8px}
 details summary{cursor:pointer;font-weight:600;padding:6px 0}
+#subBar{padding:9px 14px;font-size:14px;background:#fff4d6;color:#6b4e00;text-align:center}
+#subBar.red{background:var(--r2);color:var(--r);font-weight:600}
+.brand{color:var(--mut);font-size:13px;text-align:center;margin-top:28px}
 @media(max-width:600px){.hide-m{display:none}}
 </style>
 </head>
@@ -95,10 +98,12 @@ details summary{cursor:pointer;font-weight:600;padding:6px 0}
   <label>Parol</label><input id="lgPass" type="password" autocomplete="current-password">
   <button class="btn w" style="margin-top:14px" id="lgBtn">Kirish</button>
   <div class="err" id="lgErr"></div>
+  <div class="brand">202 Soft</div>
 </div>
 
 <div id="app" style="display:none">
   <div class="top"><h1 id="topName">Savdo Agent</h1><small id="cloud"></small><small id="gpsSt"></small><button id="logout" title="Chiqish">Chiqish</button></div>
+  <div id="subBar" style="display:none"></div>
   <main>
     <section class="view" id="v-map">
       <div id="map"></div>
@@ -120,6 +125,7 @@ details summary{cursor:pointer;font-weight:600;padding:6px 0}
     </section>
     <section class="view" id="v-store"><div id="storeBody"></div></section>
     <section class="view" id="v-agents"><div id="agentsBody"></div></section>
+    <section class="view" id="v-clients"><div id="clientsBody"></div></section>
   </main>
   <button class="btn fab" id="fab">+ Yangi do'kon</button>
   <nav id="nav"></nav>
@@ -149,7 +155,8 @@ const fdate=t=>{const d=new Date(tms(t));return pad(d.getDate())+'.'+pad(d.getMo
 const ftime=t=>{const d=new Date(tms(t));return pad(d.getHours())+':'+pad(d.getMinutes())};
 const ago=t=>{const days=Math.round((new Date(dkey(Date.now()))-new Date(dkey(t)))/864e5);return days<=0?'bugun':days===1?'kecha':days+' kun oldin'};
 const agoMin=t=>{const m=Math.round((Date.now()-tms(t))/60000);return m<1?'hozir':m<60?m+' daq oldin':m<1440?Math.floor(m/60)+' soat oldin':ago(t)};
-function toast(m){const t=$('toast');t.textContent=m;t.style.display='block';clearTimeout(t._h);t._h=setTimeout(()=>t.style.display='none',2600)}
+let toastHold=0;
+function toast(m,force){if(!force&&Date.now()<toastHold)return;const t=$('toast');t.textContent=m;t.style.display='block';clearTimeout(t._h);t._h=setTimeout(()=>t.style.display='none',2600)}
 function dist(a,b,c,d){const R=6371,r=Math.PI/180,x=(c-a)*r,y=(d-b)*r,h=Math.sin(x/2)**2+Math.cos(a*r)*Math.cos(c*r)*Math.sin(y/2)**2;return 2*R*Math.asin(Math.sqrt(h))}
 const fdist=k=>k<1?Math.round(k*1000)+' m':k.toFixed(1)+' km';
 let armT={};const armed=(k,msg)=>{if(Date.now()-(armT[k]||0)<3000){armT[k]=0;return true}armT[k]=Date.now();toast(msg||'Tasdiqlash uchun yana bir marta bosing');return false};
@@ -166,10 +173,11 @@ const CK=()=>'sa2.'+UID;
 function loadCache(){S=fresh();try{const x=JSON.parse(localStorage.getItem(CK())||'null');if(x)S=Object.assign(S,x)}catch(e){}}
 function persist(){try{localStorage.setItem(CK(),JSON.stringify(S))}catch(e){toast("Telefon xotirasiga saqlab bo'lmadi!")}}
 function upLocal(t,r){const a=S[t],i=a.findIndex(x=>x.id===r.id);if(i>=0)a[i]=r;else a.push(r)}
-function put(t,row){upLocal(t,row);S.q=S.q.filter(x=>!(x.t===t&&x.row.id===row.id));S.q.push({t,row:JSON.parse(JSON.stringify(row))});persist();refresh();sync()}
+function put(t,row){if(!writable()){toast(ME.role==='admin'?"Saqlanmadi: obuna muddati tugagan — faqat ko'rish rejimi":"Saqlanmadi: obuna tugagan — rahbaringizga murojaat qiling",true);toastHold=Date.now()+2500;return}upLocal(t,row);S.q=S.q.filter(x=>!(x.t===t&&x.row.id===row.id));S.q.push({t,row:JSON.parse(JSON.stringify(row))});persist();refresh();sync()}
 const isPerm=e=>e&&(e.code==='42501'||/row-level security|permission|policy/i.test(e.message||''));
 let busy=false,again=false,lastErr='';
 async function sync(){
+  if(ME&&ME.role==='super')return;
   cloudSt();if(!UID||!navigator.onLine)return;
   if(busy){again=true;return}busy=true;
   try{
@@ -197,6 +205,7 @@ async function sync(){
     }
     const mp=S.profiles.find(p=>p.id===UID);
     if(mp&&!mp.active){toast("Akkauntingiz o'chirilgan");setTimeout(doLogout,1500)}
+    await loadCompany();
     lastErr='';if(changed)refresh();
   }catch(e){lastErr=String(e.message||e);console.warn(e)}
   busy=false;cloudSt();if(again){again=false;sync()}
@@ -229,7 +238,7 @@ function itemsText(m){const a=(m.items||[]).map(i=>esc(i.name)+' × '+n(i.qty));
 let me=null,lastSent=null;
 function onPos(p){me={lat:p.coords.latitude,lng:p.coords.longitude,acc:p.coords.accuracy};$('gpsSt').textContent='GPS ±'+Math.round(me.acc)+'m';updMe();if(cur==='map'&&ME.role==='agent')renderNear();sendLoc()}
 async function sendLoc(force){
-  if(!ME||ME.role!=='agent'||!me||!navigator.onLine)return;
+  if(!ME||ME.role!=='agent'||!me||!navigator.onLine||!writable())return;
   const now=Date.now();if(!force&&lastSent&&now-lastSent.t<120000&&dist(lastSent.lat,lastSent.lng,me.lat,me.lng)<0.15)return;
   lastSent={t:now,lat:me.lat,lng:me.lng};
   try{await sb.from('agent_loc').upsert({agent_id:UID,lat:me.lat,lng:me.lng,acc:me.acc,at:new Date().toISOString()});await sb.from('loc_points').insert({agent_id:UID,lat:me.lat,lng:me.lng})}catch(e){}
@@ -263,12 +272,13 @@ async function showTrail(aid){trailAgent=aid;if(!map)return;trailL.clearLayers()
 /* ================== Ko'rinishlar ================== */
 let cur='map';
 const NAV={agent:[['map','◉','Xarita'],['today','☰','Bugun'],['stock','▦','Molim'],['debt','₪','Qarzlar']],
+           super:[['clients','☺','Mijozlar']],
            admin:[['map','◉','Xarita'],['report','▤','Hisobot'],['store','▦','Ombor'],['agents','☺','Agentlar'],['debt','₪','Qarzlar']]};
 function buildNav(){$('nav').innerHTML=NAV[ME.role].map(([v,i,t])=>`<button data-v="${v}"><b>${i}</b>${t}</button>`).join('');$('nav').querySelectorAll('button').forEach(b=>b.onclick=()=>show(b.dataset.v))}
 function show(v){cur=v;document.querySelectorAll('.view').forEach(e=>e.classList.toggle('on',e.id==='v-'+v));$('nav').querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));
   $('fab').style.display=v==='map'?'':'none';refresh();if(v==='map'&&map)setTimeout(()=>map.invalidateSize(),60);if(v==='map')pollLoc()}
 function refresh(){if(!ME)return;drawShops();drawAgents();
-  ({map:renderNear,today:renderToday,stock:renderStock,debt:renderDebt,report:renderReport,store:renderStore,agents:renderAgents}[cur]||(()=>{}))()}
+  ({map:renderNear,today:renderToday,stock:renderStock,debt:renderDebt,report:renderReport,store:renderStore,agents:renderAgents,clients:renderClients}[cur]||(()=>{}))()}
 const sheet=$('sheet'),pane=$('pane');
 function openSheet(html){pane.innerHTML=html;sheet.classList.add('on');pane.scrollTop=0}
 function closeSheet(){sheet.classList.remove('on')}
@@ -513,6 +523,82 @@ function openAgent(aid){
   $('agAct').onclick=()=>{if(a.active&&!armed('act'+aid,"O'chirish uchun yana bosing"))return;put('profiles',{...a,active:!a.active});toast(a.active?"Akkaunt o'chirildi":'Akkaunt yoqildi');closeSheet()};
 }
 
+/* ================== Obuna (mijoz muddati) ================== */
+const fdateD=d=>{const [y,m,dd]=String(d).slice(0,10).split('-');return dd+'.'+m+'.'+y};
+const daysLeft=c=>c?Math.round((new Date(String(c.plan_until).slice(0,10)+'T00:00')-new Date(dkey(Date.now())+'T00:00'))/864e5):null;
+function writable(){if(!ME||ME.role==='super')return true;const c=S&&S.company;if(!c)return true;return !!c.active&&daysLeft(c)>=0}
+async function loadCompany(){
+  if(!ME||ME.role==='super'||!ME.company_id||!navigator.onLine)return;
+  try{const {data}=await sb.from('companies').select('*').eq('id',ME.company_id).maybeSingle();if(data){S.company=data;persist()}}catch(e){}
+  subBanner();
+}
+function subBanner(){
+  const b=$('subBar'),c=S&&S.company;if(!c||!ME||ME.role==='super'){b.style.display='none';return}
+  const d=daysLeft(c);let t='',red=false;
+  if(!c.active){t="Akkaunt to'xtatilgan. 202 Soft bilan bog'laning.";red=true}
+  else if(d<0){t=ME.role==='admin'?"Obuna muddati tugagan — dastur faqat ko'rish rejimida. Uzaytirish uchun 202 Soft bilan bog'laning.":"Obuna muddati tugagan — yangi ma'lumot kiritib bo'lmaydi. Rahbaringizga murojaat qiling.";red=true}
+  else if(ME.role==='admin'&&d<=7)t=(d===0?'Obuna bugun tugaydi':`Obuna tugashiga ${d} kun qoldi`)+` (${fdateD(c.plan_until)} gacha)`;
+  b.textContent=t;b.className=red?'red':'';b.style.display=t?'':'none';
+}
+
+/* ================== BOSH ADMIN (202 Soft) ================== */
+let CL=[];
+const clSt=c=>{const d=daysLeft(c);return !c.active?["To'xtatilgan",'#888']:d<0?['Tugagan','#d63a2f']:d<=3?[d+' kun qoldi','#e08a00']:[d+' kun qoldi','#0f8a5f']};
+async function renderClients(){
+  const el=$('clientsBody');
+  if(!navigator.onLine){el.innerHTML="<div class='empty'>Mijozlarni ko'rish uchun internet kerak</div>";return}
+  const {data,error}=await sb.rpc('super_companies');
+  if(error){el.innerHTML=`<div class='empty'>${esc(error.message)}</div>`;return}
+  CL=data||[];
+  const act=CL.filter(c=>c.active&&daysLeft(c)>=0).length,exp=CL.filter(c=>c.active&&daysLeft(c)<0).length,soon=CL.filter(c=>c.active&&daysLeft(c)>=0&&daysLeft(c)<=3).length;
+  el.innerHTML=`<div class="stats"><div class="stat"><span>Mijozlar</span><b>${CL.length}</b></div><div class="stat"><span>Faol</span><b class="ok">${act}</b></div><div class="stat"><span>3 kunda tugaydi</span><b style="color:#e08a00">${soon}</b></div><div class="stat"><span>Muddati tugagan</span><b class="debt">${exp}</b></div></div>
+  <div class="bar"><button class="btn" id="cNew">+ Yangi mijoz</button><input id="cq" placeholder="Qidirish (nomi, telefon)"></div><div class="list" id="cList"></div>`;
+  const draw=()=>{const q=$('cq').value.trim().toLowerCase();
+    $('cList').innerHTML=CL.filter(c=>!q||(c.name+' '+(c.phone||'')).toLowerCase().includes(q)).map(c=>{const [t,col]=clSt(c);
+      return `<div class="item" data-cl="${esc(c.id)}"><span class="dot" style="background:${col}"></span><div><div class="nm">${esc(c.name)}</div><div class="sub">${n(c.agents)} agent · ${n(c.shops)} do'kon${c.last_activity?' · faollik '+agoMin(c.last_activity):''}</div></div><div class="rt"><b style="color:${col}">${t}</b><div class="sub">${fdateD(c.plan_until)} gacha</div></div></div>`}).join('')||"<div class='empty'>Hali mijoz yo'q. “+ Yangi mijoz” ni bosing.</div>"};
+  draw();$('cq').oninput=draw;$('cNew').onclick=clientForm;
+  $('cList').onclick=e=>{const it=e.target.closest('[data-cl]');if(it)openClient(it.dataset.cl)};
+}
+function clientForm(){
+  openSheet(H('Yangi mijoz')+`<label>Kompaniya yoki do'kon nomi *</label><input id="nName"><label>Telefon</label><input id="nPhone" type="tel" placeholder="+998">
+  <label>Sinov muddati (kun)</label><input id="nDays" type="number" inputmode="numeric" value="14">
+  <div class="box"><b>Mijoz rahbari (admin) akkaunti</b><label>Ismi</label><input id="nAName"><label>Login (lotin harf/raqam)</label><input id="nLogin" autocapitalize="none"><label>Parol (kamida 6 belgi)</label><input id="nPass"></div>
+  <div class="err" id="nErr"></div><button class="btn w" id="nSave">Mijozni yaratish</button>`);
+  $('nSave').onclick=async()=>{if(!navigator.onLine)return toast('Internet kerak');const b=$('nSave');b.disabled=true;
+    const a={p_name:$('nName').value.trim(),p_days:n($('nDays').value)||14,p_login:$('nLogin').value.trim(),p_pass:$('nPass').value,p_admin_name:$('nAName').value.trim(),p_phone:$('nPhone').value.trim()};
+    const {error}=await sb.rpc('super_create_company',a);b.disabled=false;
+    if(error){$('nErr').textContent=error.message;return}
+    const link=location.origin+location.pathname,txt=`Savdo Agent — ${a.p_name}\nHavola: ${link}\nLogin: ${a.p_login.toLowerCase()}\nParol: ${a.p_pass}\nSinov muddati: ${a.p_days} kun`;
+    openSheet(H('Mijoz yaratildi ✓')+`<div class="box" style="white-space:pre-line">${esc(txt)}</div><button class="btn w" id="nCopy">Nusxa olish (mijozga yuborish uchun)</button>`);
+    $('nCopy').onclick=async()=>{try{await navigator.clipboard.writeText(txt);toast('Nusxa olindi')}catch(e){toast("Nusxa olib bo'lmadi — matnni qo'lda belgilang")}};
+    renderClients()};
+}
+async function openClient(id){
+  const c=CL.find(x=>x.id===id);if(!c)return;const d=daysLeft(c),[st,col]=clSt(c);
+  openSheet(H(esc(c.name),esc(c.phone||''))+`<div class="box">
+    <div class="sum"><span>Holati</span><b style="color:${col}">${st}</b></div>
+    <div class="sum"><span>Obuna</span><b>${fdateD(c.plan_until)} gacha</b></div>
+    <div class="sum"><span>Agentlar · do'konlar</span><b>${n(c.agents)} · ${n(c.shops)}</b></div>
+    <div class="sum"><span>Oxirgi faollik</span><b>${c.last_activity?agoMin(c.last_activity):"yo'q"}</b></div>
+    <div class="sum"><span>Qo'shilgan</span><b>${fdate(c.created_at).slice(0,10)}</b></div></div>
+  <div class="box"><b>Obunani uzaytirish</b><div class="row" style="flex-wrap:wrap;margin-top:8px">${[[14,'+14 kun'],[30,'+1 oy'],[90,'+3 oy'],[365,'+1 yil']].map(([k,t])=>`<button class="btn lt" data-ext="${k}">${t}</button>`).join('')}</div>
+    <label>Yoki aniq sana</label><div class="row"><input type="date" id="cUntil" value="${esc(String(c.plan_until).slice(0,10))}"><button class="btn" id="cUntilOk" style="flex:none">Saqlash</button></div></div>
+  <label>Izoh (faqat siz ko'rasiz: narx, to'lov kuni...)</label><textarea id="cNote" rows="2">${esc(c.note||'')}</textarea><button class="btn lt w" id="cNoteOk" style="margin-top:6px">Izohni saqlash</button>
+  <div class="box"><b>Foydalanuvchilar</b><div id="cUsers" class="sub">Yuklanmoqda…</div></div>
+  <button class="btn w ${c.active?'rd':''}" id="cAct" style="margin-top:8px">${c.active?"Mijozni to'xtatish (hech kim kira olmaydi)":'Mijozni qayta yoqish'}</button>`);
+  const setC=async(args,msg)=>{if(!navigator.onLine)return toast('Internet kerak');const {error}=await sb.rpc('super_set_company',Object.assign({p_id:id,p_until:null,p_active:null},args));if(error)return toast(error.message);toast(msg);await renderClients();openClient(id)};
+  pane.querySelectorAll('[data-ext]').forEach(b=>b.onclick=()=>{const base=new Date(Math.max(new Date(dkey(Date.now())+'T00:00').getTime(),new Date(String(c.plan_until).slice(0,10)+'T00:00').getTime()));base.setDate(base.getDate()+ +b.dataset.ext);setC({p_until:dkey(base)},'Obuna '+fdateD(dkey(base))+' gacha uzaytirildi')});
+  $('cUntilOk').onclick=()=>{if(!$('cUntil').value)return toast('Sanani tanlang');setC({p_until:$('cUntil').value},'Sana saqlandi')};
+  $('cNoteOk').onclick=()=>setC({p_note:$('cNote').value},'Izoh saqlandi');
+  $('cAct').onclick=()=>{if(c.active&&!armed('ca'+id,"To'xtatish uchun yana bir marta bosing"))return;setC({p_active:!c.active},c.active?"Mijoz to'xtatildi":'Mijoz qayta yoqildi')};
+  const {data:us,error}=await sb.rpc('super_company_users',{p_id:id});
+  if(!$('cUsers'))return;
+  if(error){$('cUsers').textContent=error.message;return}
+  $('cUsers').innerHTML=(us||[]).map(u=>`<div class="hist"><div class="row"><span><b>${esc(u.name)}</b> <span class="sub">@${esc(u.login)} · ${u.role==='admin'?'rahbar':'agent'}${u.active?'':" · o'chirilgan"}</span></span><button class="btn lt sm" style="flex:none" data-pw="${esc(u.id)}">Parolni almashtirish</button></div><div class="row" data-pwrow="${esc(u.id)}" style="display:none;margin-top:6px"><input placeholder="Yangi parol (kamida 6 belgi)"><button class="btn sm" style="flex:none">Saqlash</button></div></div>`).join('')||"Foydalanuvchi yo'q";
+  $('cUsers').querySelectorAll('[data-pw]').forEach(b=>b.onclick=()=>{const r=$('cUsers').querySelector(`[data-pwrow="${CSS.escape(b.dataset.pw)}"]`);r.style.display='';
+    r.querySelector('button').onclick=async()=>{const {error}=await sb.rpc('admin_set_password',{p_user:b.dataset.pw,p_pass:r.querySelector('input').value});toast(error?error.message:'Parol almashtirildi');if(!error)r.style.display='none'}});
+}
+
 /* ================== Kirish / chiqish ================== */
 const emailOf=l=>l.trim().toLowerCase()+'@agent.local';
 async function getProfile(id){const {data,error}=await sb.from('profiles').select('*').eq('id',id).maybeSingle();if(error)throw error;return data}
@@ -539,6 +625,9 @@ function start(prof){
   loadCache();
   $('login').style.display='none';$('app').style.display='block';
   $('topName').textContent=prof.name+(prof.role==='admin'?' · Admin':'');
+  if(prof.role==='super'){$('topName').textContent='202 Soft · Bosh admin';$('cloud').style.display='none';$('gpsSt').style.display='none';buildNav();show('clients');
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden&&cur==='clients')renderClients()});return}
+  subBanner();
   buildNav();initMap();
   if(prof.role==='admin'){$('mapBar').style.display='';initReport();setInterval(()=>{if(cur==='map'||cur==='agents')pollLoc()},30000)}
   else startGps();
@@ -551,9 +640,9 @@ if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(
   let sess=null;try{sess=(await sb.auth.getSession()).data.session}catch(e){}
   let prof=null;try{prof=JSON.parse(localStorage.getItem('sa2.me')||'null')}catch(e){}
   if(!sess){if(prof&&!navigator.onLine){start(prof);return}return showLogin()}
-  if(prof&&prof.id===sess.user.id){start(prof);return}
-  try{prof=await getProfile(sess.user.id);if(prof&&prof.active)return start(prof);await sb.auth.signOut();showLogin("Akkaunt topilmadi yoki o'chirilgan")}
-  catch(e){showLogin('Internetga ulanib qayta urinib ko‘ring')}
+  if(prof&&prof.id===sess.user.id&&!navigator.onLine){start(prof);return}
+  try{const p=await getProfile(sess.user.id);if(p&&p.active)return start(p);await sb.auth.signOut();showLogin("Akkaunt topilmadi yoki o'chirilgan")}
+  catch(e){if(prof&&prof.id===sess.user.id)return start(prof);showLogin('Internetga ulanib qayta urinib ko‘ring')}
 })();
 }
 </script>
