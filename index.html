@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0f5c4c">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Savdo Agent</title>
@@ -152,6 +155,7 @@ const fdist=k=>k<1?Math.round(k*1000)+' m':k.toFixed(1)+' km';
 let armT={};const armed=(k,msg)=>{if(Date.now()-(armT[k]||0)<3000){armT[k]=0;return true}armT[k]=Date.now();toast(msg||'Tasdiqlash uchun yana bir marta bosing');return false};
 
 if(!SB_URL||!SB_KEY){document.body.innerHTML='<div class="empty">Dastur sozlanmagan: index.html boshida SB_URL va SB_KEY ni yozing.</div>';throw 0}
+if(!window.supabase){document.body.innerHTML='<div class="empty">Dastur hali telefonga saqlanmagan. Bir marta internet bilan oching.</div>';throw 0}
 const sb=supabase.createClient(SB_URL,SB_KEY,{auth:{persistSession:true,autoRefreshToken:true}});
 
 /* ================== Ma'lumotlar keshi va sinxron ================== */
@@ -542,6 +546,7 @@ function start(prof){
   addEventListener('online',()=>{sync();sendLoc(true)});addEventListener('offline',cloudSt);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden){sync();sendLoc(true);if(ME.role==='admin')pollLoc()}});
 }
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 (async()=>{
   let sess=null;try{sess=(await sb.auth.getSession()).data.session}catch(e){}
   let prof=null;try{prof=JSON.parse(localStorage.getItem('sa2.me')||'null')}catch(e){}
